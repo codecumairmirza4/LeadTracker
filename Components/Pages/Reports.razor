@@ -1,0 +1,107 @@
+@page "/reports"
+@attribute [Authorize(Roles = Roles.Leadership)]
+@using System.Globalization
+@using System.Text
+@inject ReportService Reporting
+@inject ILeadReader Reader
+@inject IJSRuntime JS
+<PageTitle>Reports · LeadTrack</PageTitle>
+<PageHeading Section="REPORTS" Title="Reports and insights" Description="Measure acquisition, conversions, revenue, and team performance.">
+    <Actions><button class="button primary" disabled="@(data is null || loading)" @onclick="ExportAsync">↓ Export CSV</button></Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (options is not null)
+{
+    <form class="panel filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+        <label>Created from <input type="date" @bind="from" /></label><label>Created through <input type="date" @bind="through" /></label>
+        <label>Source <select @bind="source"><option value="0">All sources</option>@foreach (var s in options.Sources) { <option value="@s.SourceId">@s.SourceName</option> }</select></label>
+        <label>Owner <select @bind="owner"><option value="0">All owners</option>@foreach (var u in options.Owners) { <option value="@u.UserId">@u.FullName</option> }</select></label>
+        <button type="submit" class="button secondary" disabled="@loading">Apply filters</button>
+    </form>
+}
+@if (data is not null && options is not null)
+{
+    <div class="metrics">
+        <Metric Label="Total leads" Value="@data.Leads.Count.ToString()" Caption="@($"{data.New} in New")" />
+        <Metric Label="Conversions" Symbol="✓" Value="@data.Converted.ToString()" Caption="@($"{data.Conversion:F1}% conversion rate")" />
+        <Metric Label="Pending follow-ups" Symbol="◷" Value="@data.Open.ToString()" Caption="@($"{data.Overdue} overdue")" />
+        <Metric Label="Recorded revenue" Symbol="$" Value="@WorkTime.Money(data.Revenue)" Caption="USD" />
+    </div>
+    <div class="dashboard-grid">
+        <section class="panel span-two">
+            <div class="panel-heading"><div><h2>Lead acquisition trend</h2><p class="muted">Leads by creation date</p></div></div>
+            <Trend Leads="data.Leads" Start="trendFrom" End="trendThrough" />
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Conversion by source</h2></div>
+            @foreach (var group in data.Leads.GroupBy(l => l.Source.SourceName).OrderByDescending(g => g.Count()))
+            {
+                var converted = group.Count(l => l.Status.StatusName == "Converted");
+                <div class="breakdown"><div><span>@group.Key</span><strong>@converted / @group.Count()</strong></div><progress max="@group.Count()" value="@converted"></progress></div>
+            }
+            @if (data.Leads.Count == 0) { <p class="muted">No leads match the filters.</p> }
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Stage distribution</h2></div>
+            @foreach (var stage in options.Statuses) { <div class="mini-row"><Pill Value="@stage.StatusName" /><strong>@data.Leads.Count(l => l.StatusId == stage.StatusId)</strong></div> }
+        </section>
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>Team performance</h2></div>
+            @foreach (var group in data.Leads.GroupBy(l => (l.AssignedToUserId, Name: l.AssignedTo?.FullName ?? "Unassigned")).OrderByDescending(g => g.Count()))
+            {
+                <div class="mini-row"><strong>@group.Key.Name</strong><span>@group.Count() leads · @group.Count(l => l.Status.StatusName == "Converted") converted</span><strong>@WorkTime.Money(group.Sum(l => l.Revenue ?? 0))</strong></div>
+            }
+        </section>
+    </div>
+}
+@code {
+    private LeadOptions? options;
+    private ReportData? data;
+    private DateTime? from, through, trendFrom, trendThrough;
+    private int source, owner;
+    private string? error;
+    private bool loading;
+    protected override async Task OnInitializedAsync()
+    {
+        try { options = await Reader.OptionsAsync(); await LoadAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task LoadAsync()
+    {
+        if (loading) return;
+        error = null;
+        if (from > through || from?.Year < 1000 || through?.Year < 1000 || from?.Year > 9998 || through?.Year > 9998)
+        {
+            error = "Choose a valid date range with the start on or before the end.";
+            return;
+        }
+        loading = true;
+        try
+        {
+            data = await Reporting.ReportAsync(from, through, source, owner);
+            trendThrough = through ?? (data.Leads.Count == 0 ? null : data.Leads.Max(l => WorkTime.Local(l.CreatedAt)).Date);
+            trendFrom = from ?? (data.Leads.Count == 0 ? null : data.Leads.Min(l => WorkTime.Local(l.CreatedAt)).Date);
+        }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+    private async Task ExportAsync()
+    {
+        if (data is null) return;
+        var csv = new StringBuilder("Lead,Company,Source,Stage,Owner,Estimated Value (USD),Revenue (USD),Created (Karachi)\r\n");
+        foreach (var lead in data.Leads)
+        {
+            csv.AppendJoin(',', Csv(lead.FullName), Csv(lead.Company), Csv(lead.Source.SourceName), Csv(lead.Status.StatusName),
+                Csv(lead.AssignedTo?.FullName), lead.EstimatedValue?.ToString(CultureInfo.InvariantCulture), lead.Revenue?.ToString(CultureInfo.InvariantCulture),
+                WorkTime.Local(lead.CreatedAt).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\r\n");
+        }
+        await JS.InvokeVoidAsync("leadTrackDownload", "leadtrack-report.csv", csv.ToString());
+    }
+    private static string Csv(string? text)
+    {
+        var value = text ?? "";
+        if (value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@') ||
+            value.StartsWith('\t') || value.StartsWith('\r') || value.StartsWith('\n')) value = "'" + value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+}

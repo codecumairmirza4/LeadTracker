@@ -1,0 +1,12 @@
+<article class="panel metric">
+    <span class="metric-icon" aria-hidden="true">@Symbol</span>
+    <div class="metric-label">@Label</div>
+    <strong>@Value</strong>
+    @if (Caption is not null) { <small>@Caption</small> }
+</article>
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string Symbol { get; set; } = "◇";
+    [Parameter] public string? Caption { get; set; }
+}

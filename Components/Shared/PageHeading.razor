@@ -1,0 +1,14 @@
+<header class="page-heading">
+    <div>
+        <p class="eyebrow">WORKSPACE <span>/</span> @Section</p>
+        <h1>@Title</h1>
+        @if (!string.IsNullOrEmpty(Description)) { <p class="muted">@Description</p> }
+    </div>
+    @if (Actions is not null) { <div class="actions">@Actions</div> }
+</header>
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Section { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

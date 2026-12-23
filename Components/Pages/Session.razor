@@ -1,0 +1,12 @@
+@page "/sign-out"
+@attribute [Authorize]
+@attribute [ExcludeFromInteractiveRouting]
+<PageTitle>Sign out · LeadTrack</PageTitle>
+<section class="panel empty">
+    <h1>Sign out?</h1>
+    <form method="post" action="/session/sign-out" class="actions">
+        <AntiforgeryToken />
+        <button class="button primary" type="submit">Sign out</button>
+        <a href="/" class="button secondary">Cancel</a>
+    </form>
+</section>

@@ -1,0 +1,84 @@
+@page "/leads/{LeadId:long}/conversation"
+@attribute [Authorize]
+@inject ILeadReader Reader
+@inject ConversationService ConversationsService
+<PageTitle>Conversations · LeadTrack</PageTitle>
+<a class="text-link back-link" href="@($"/leads/{LeadId}")">← Lead details</a>
+<PageHeading Section="CONVERSATIONS" Title="Simulated conversations" Description="Record a practice exchange. Messages are saved in LeadTrack for review.">
+    <Actions>@if (lead is not null) { <button class="button primary" disabled="@busy" @onclick="CreateAsync">＋ New conversation</button> }</Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (lead is not null)
+{
+    <section class="panel conversation">
+        @if (threads.Count == 0) { <p class="empty muted">Start a conversation with @lead.FullName to record an exchange.</p> }
+        else if (Current is { } thread)
+        {
+            <div class="panel-heading">
+                <div><h2>@lead.FullName</h2><p class="muted">@lead.Company</p></div>
+                <div class="actions"><Pill Value="@thread.Status.ToString()" />
+                    <button class="button secondary" disabled="@busy" @onclick="ToggleAsync">@(thread.Status == ConversationStatus.Open ? "Close" : "Reopen")</button>
+                </div>
+            </div>
+            <label>Conversation <select @bind="selected" @bind:after="ClearDraft">
+                @foreach (var item in threads) { <option value="@item.ConversationId">@WorkTime.Local(item.CreatedAt).ToString("MMM d, yyyy · h:mm tt") — @item.Status</option> }
+            </select></label>
+            <div class="messages" aria-label="Conversation history">
+                @foreach (var message in thread.Messages)
+                {
+                    <article class="message @message.MessageType.ToString().ToLowerInvariant()">
+                        <small>@(message.Sender?.FullName ?? lead.FullName) · @WorkTime.Local(message.CreatedAt).ToString("MMM d, h:mm tt")</small>
+                        <p>@message.Body</p>
+                    </article>
+                }
+                @if (thread.Messages.Count == 0) { <p class="muted">No messages yet.</p> }
+            </div>
+            @if (thread.Status == ConversationStatus.Open)
+            {
+                <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                    <label>Sender <select @bind="type"><option value="@MessageType.Team">Team member</option><option value="@MessageType.Customer">Simulated customer</option></select></label>
+                    <label>Message <textarea @bind="body" required maxlength="4000" rows="3" placeholder="Write a message…"></textarea></label>
+                    <button class="button primary" type="submit" disabled="@busy">Save message</button>
+                </form>
+            }
+        }
+    </section>
+}
+@code {
+    [Parameter] public long LeadId { get; set; }
+    private Lead? lead;
+    private List<Conversation> threads = [];
+    private long selected;
+    private Conversation? Current => threads.FirstOrDefault(t => t.ConversationId == selected);
+    private string body = "";
+    private MessageType type;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        lead = null;
+        selected = 0;
+        ClearDraft();
+        try { lead = (await Reader.DetailAsync(LeadId)).Lead; await RefreshAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task RefreshAsync()
+    {
+        threads = await ConversationsService.ListAsync(LeadId);
+        if (Current is null) selected = threads.FirstOrDefault()?.ConversationId ?? 0;
+        error = null;
+    }
+    private void ClearDraft() { body = ""; type = MessageType.Team; }
+    private Task CreateAsync() => RunAsync(async () => { selected = await ConversationsService.CreateAsync(LeadId); ClearDraft(); });
+    private Task ToggleAsync() => RunAsync(() => ConversationsService.ToggleAsync(LeadId, selected));
+    private Task SaveAsync() => RunAsync(async () => { await ConversationsService.SaveMessageAsync(LeadId, selected, type, body); ClearDraft(); });
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        try { await operation(); await RefreshAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

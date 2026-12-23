@@ -1,0 +1,67 @@
+@inject ILeadWriter Writer
+<div class="routing-controls">
+    @if (error is not null) { <p class="notice error" role="alert">@error</p> }
+    @if (Options.Actor.IsAdmin)
+    {
+        <div class="routing-row">
+            <label>Department
+                <select @bind="department">
+                    <option value="0">Choose a department</option>
+                    @foreach (var d in Options.Departments) { <option value="@d.DepartmentId">@d.Name</option> }
+                </select>
+            </label>
+            <button class="button secondary" disabled="@(busy || department == 0 || department == Lead.DepartmentId)" @onclick="RouteAsync">Route to department</button>
+        </div>
+        @if (Lead.AssignedToUserId is not null && department != 0 && department != Lead.DepartmentId)
+        { <small>Moving this lead will clear its current employee assignment.</small> }
+    }
+    @if (Lead.DepartmentId is not null)
+    {
+        <div class="routing-row">
+            <label>Marketing employee
+                <select @bind="owner">
+                    <option value="0">Unassigned</option>
+                    @if (Lead.AssignedTo is { } assigned && !Eligible.Any(u => u.UserId == assigned.UserId))
+                    { <option value="@assigned.UserId">@assigned.FullName (inactive)</option> }
+                    @foreach (var u in Eligible) { <option value="@u.UserId">@u.FullName</option> }
+                </select>
+            </label>
+            <button class="button primary" disabled="@(busy || owner == (Lead.AssignedToUserId ?? 0))" @onclick="AssignAsync">Save assignment</button>
+        </div>
+        @if (!Eligible.Any()) { <small>No active marketing employees in this department.</small> }
+    }
+    else
+    {
+        <p class="muted">Choose a department before assigning a marketing employee.</p>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public Lead Lead { get; set; } = null!;
+    [Parameter, EditorRequired] public LeadOptions Options { get; set; } = null!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private IEnumerable<User> Eligible => Options.Owners.Where(u => u.DepartmentId == Lead.DepartmentId);
+    private int department, owner;
+    private bool busy;
+    private string? error;
+    private Lead? snapshot;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(snapshot, Lead)) return;
+        snapshot = Lead;
+        department = Lead.DepartmentId ?? 0;
+        owner = Lead.AssignedToUserId ?? 0;
+        error = null;
+    }
+    private Task RouteAsync() => RunAsync(() => Writer.RouteAsync(Lead.LeadId, department));
+    private Task AssignAsync() => RunAsync(() => Writer.AssignAsync(Lead.LeadId, owner == 0 ? null : owner));
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await operation(); await Changed.InvokeAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

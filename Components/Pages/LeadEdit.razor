@@ -1,0 +1,75 @@
+@page "/leads/new"
+@page "/leads/{Id:long}/edit"
+@attribute [Authorize]
+@inject ILeadReader Reader
+@inject ILeadWriter Writer
+@inject NavigationManager Nav
+<PageTitle>@(Id is null ? "Add lead" : "Edit lead") · LeadTrack</PageTitle>
+<PageHeading Section="LEADS" Title="@(Id is null ? "Add lead" : "Edit lead")" />
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (options is not null && input is not null)
+{
+    <section class="panel form-panel">
+        @if (Id is null)
+        {
+            <p class="muted inset">@(options.Actor.IsAdmin ? "Manual leads start in Shared pickup. You can route this lead after saving." : $"This lead will be added to {options.Actor.DepartmentName}. You can assign an employee after saving.")</p>
+        }
+        <EditForm Model="input" OnValidSubmit="SaveAsync" FormName="lead-editor">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+            <div class="form-grid">
+                @if (options.Actor.LeadsTeam)
+                {
+                    <label>Full name <InputText @bind-Value="input.FullName" required maxlength="120" /></label>
+                    <label>Company <InputText @bind-Value="input.Company" maxlength="150" /></label>
+                    <label>Email <InputText type="email" @bind-Value="input.Email" maxlength="191" /></label>
+                    <label>Phone <InputText type="tel" @bind-Value="input.Phone" maxlength="40" /></label>
+                    <label>Source <InputSelect @bind-Value="input.SourceId">@foreach (var s in options.Sources) { <option value="@s.SourceId">@s.SourceName</option> }</InputSelect></label>
+                    <label>Priority <InputSelect @bind-Value="input.Priority">@foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@p</option> }</InputSelect></label>
+                    <label>Estimated value (USD) <InputNumber @bind-Value="input.EstimatedValue" min="0" step="0.01" /></label>
+                    <label>Recorded revenue (USD) <InputNumber @bind-Value="input.Revenue" min="0" step="0.01" /></label>
+                }
+                <label>Stage <InputSelect @bind-Value="input.StatusId">@foreach (var s in options.Statuses) { <option value="@s.StatusId">@s.StatusName</option> }</InputSelect></label>
+                <label class="full-width">Notes <InputTextArea @bind-Value="input.Notes" rows="5" maxlength="4000" /></label>
+            </div>
+            <div class="actions form-actions"><button class="button primary" type="submit" disabled="@saving">Save lead</button>
+                <a class="button secondary" href="@(Id is null ? "/leads" : $"/leads/{Id}")">Cancel</a></div>
+        </EditForm>
+    </section>
+}
+@code {
+    [Parameter] public long? Id { get; set; }
+    private LeadOptions? options;
+    private LeadInput? input;
+    private string? error;
+    private bool saving;
+    protected override async Task OnParametersSetAsync()
+    {
+        input = null;
+        error = null;
+        try
+        {
+            options = await Reader.OptionsAsync();
+            if (Id is long id)
+            {
+                var lead = (await Reader.DetailAsync(id)).Lead;
+                input = new LeadInput { FullName = lead.FullName, Company = lead.Company, Email = lead.Email,
+                    Phone = lead.Phone, SourceId = lead.SourceId, StatusId = lead.StatusId, Priority = lead.Priority,
+                    EstimatedValue = lead.EstimatedValue, Revenue = lead.Revenue, Notes = lead.Notes };
+            }
+            else if (options.Actor.LeadsTeam)
+                input = new LeadInput { SourceId = options.Sources[0].SourceId, StatusId = options.Statuses[0].StatusId };
+            else error = "Only administrators and managers can add leads.";
+        }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task SaveAsync()
+    {
+        if (input is null || saving) return;
+        saving = true;
+        error = null;
+        try { var id = await Writer.SaveAsync(Id, input); Nav.NavigateTo($"/leads/{id}"); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { saving = false; }
+    }
+}

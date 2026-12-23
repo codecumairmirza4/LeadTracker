@@ -1,0 +1,38 @@
+@page "/settings"
+@attribute [Authorize(Roles = Roles.Admin)]
+@inject AdminService Admin
+@inject NavigationManager Nav
+<PageTitle>Company settings · LeadTrack</PageTitle>
+<PageHeading Section="ADMINISTRATION" Title="Company settings" Description="Set the company name and logo displayed in the workspace header." />
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (Saved == true) { <p class="notice success" role="status">Company settings saved.</p> }
+@if (model is not null)
+{
+    <section class="panel form-panel">
+        <form class="stack" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <label>Company name <input @bind="model.CompanyName" required maxlength="120" /></label>
+            <label>Logo URL (optional) <input type="url" @bind="model.LogoPath" maxlength="500" placeholder="https://example.com/logo.png" /></label>
+            <div class="actions"><button type="submit" class="button primary" disabled="@saving">Save settings</button></div>
+        </form>
+    </section>
+}
+@code {
+    [SupplyParameterFromQuery] public bool? Saved { get; set; }
+    private CompanySettings? model;
+    private string? error;
+    private bool saving;
+    protected override async Task OnInitializedAsync()
+    {
+        try { model = await Admin.SettingsAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task SaveAsync()
+    {
+        if (model is null || saving) return;
+        saving = true;
+        error = null;
+        try { await Admin.SaveSettingsAsync(model.CompanyName, model.LogoPath); Nav.NavigateTo("/settings?saved=true", forceLoad: true); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { saving = false; }
+    }
+}

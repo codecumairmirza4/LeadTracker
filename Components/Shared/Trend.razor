@@ -1,0 +1,31 @@
+@using System.Globalization
+<div class="chart" role="img" aria-label="@string.Join(", ", Days.Select(d => $"{d.Label}: {d.Count} leads"))">
+    @foreach (var day in Days)
+    {
+        <div class="bar-slot" title="@($"{day.Label}: {day.Count} leads")">
+            <div class="bar-stack"><small>@day.Count</small><div class="chart-bar" style="height:@((100.0 * day.Count / Peak).ToString("F1", CultureInfo.InvariantCulture))%"></div></div>
+            <span>@day.Label</span>
+        </div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Lead> Leads { get; set; } = [];
+    [Parameter] public DateTime? Start { get; set; }
+    [Parameter] public DateTime? End { get; set; }
+    private List<(string Label, int Count)> Days { get; set; } = [];
+    private int Peak => Math.Max(1, Days.Max(d => d.Count));
+    protected override void OnParametersSet()
+    {
+        var end = End?.Date ?? WorkTime.Local(DateTime.UtcNow).Date;
+        var start = Start?.Date ?? end.AddDays(-27);
+        int span = Math.Max(1, (end - start).Days + 1);
+        int interval = (int)Math.Ceiling(span / 7.0);
+        var dates = Leads.Select(l => WorkTime.Local(l.CreatedAt).Date).ToList();
+        Days = Enumerable.Range(0, (span + interval - 1) / interval).Select(i =>
+        {
+            var first = start.AddDays(i * interval);
+            var next = first.AddDays(interval);
+            return (first.ToString("MMM d"), dates.Count(d => d >= first && d < next && d <= end));
+        }).ToList();
+    }
+}

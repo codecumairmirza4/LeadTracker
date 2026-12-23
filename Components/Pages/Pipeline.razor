@@ -1,0 +1,67 @@
+@page "/pipeline"
+@attribute [Authorize]
+@inject ILeadReader Reader
+@inject ILeadWriter Writer
+<PageTitle>Pipeline · LeadTrack</PageTitle>
+<PageHeading Section="PIPELINE" Title="Pipeline board" Description="Review opportunities by stage and move leads as they progress.">
+    <Actions>@if (options?.Actor.LeadsTeam == true) { <a class="button primary" href="/leads/new">＋ Add lead</a> }</Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (options is not null)
+{
+    <section class="panel filters">
+        <label>Source <select @bind="source" @bind:after="LoadAsync"><option value="0">All sources</option>
+            @foreach (var s in options.Sources) { <option value="@s.SourceId">@s.SourceName</option> }</select></label>
+        @if (options.Actor.LeadsTeam)
+        {
+            <label>Owner <select @bind="owner" @bind:after="LoadAsync"><option value="0">All owners</option>
+                @foreach (var u in options.Owners) { <option value="@u.UserId">@u.FullName</option> }</select></label>
+        }
+    </section>
+    <div class="pipeline">
+        @foreach (var stage in options.Statuses)
+        {
+            var cards = leads.Where(l => l.StatusId == stage.StatusId).ToList();
+            <section class="pipeline-column @stage.StatusName.ToLowerInvariant()">
+                <div class="panel-heading"><h2>@stage.StatusName</h2><span class="pill">@cards.Count</span></div>
+                @foreach (var lead in cards)
+                {
+                    <article class="pipeline-card" @key="lead.LeadId">
+                        <a class="row-title" href="@($"/leads/{lead.LeadId}")">@lead.FullName</a>
+                        <p class="muted">@lead.Company</p>
+                        <div class="mini-row"><small>@(lead.AssignedTo?.FullName ?? "Unassigned")</small><strong>@WorkTime.Money(lead.EstimatedValue)</strong></div>
+                        <label>Stage <select disabled="@moving" value="@lead.StatusId" aria-label="@($"Stage for {lead.FullName}")" @onchange="e => MoveAsync(lead.LeadId, e)">
+                            @foreach (var s in options.Statuses) { <option value="@s.StatusId" selected="@(s.StatusId == lead.StatusId)">@s.StatusName</option> }
+                        </select></label>
+                    </article>
+                }
+                @if (cards.Count == 0) { <p class="muted">No leads in this stage.</p> }
+            </section>
+        }
+    </div>
+}
+@code {
+    private LeadOptions? options;
+    private List<Lead> leads = [];
+    private int source, owner;
+    private bool moving;
+    private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        try { options = await Reader.OptionsAsync(); await LoadAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task LoadAsync()
+    {
+        try { error = null; leads = await Reader.ListAsync(source: source, owner: owner); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task MoveAsync(long id, ChangeEventArgs e)
+    {
+        if (moving || !int.TryParse(e.Value?.ToString(), out var status)) return;
+        moving = true;
+        try { await Writer.MoveAsync(id, status); await LoadAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { moving = false; }
+    }
+}

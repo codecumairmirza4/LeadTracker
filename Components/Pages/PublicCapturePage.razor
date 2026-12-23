@@ -1,0 +1,63 @@
+@page "/capture/{Slug}"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout PublicLayout
+@inject CaptureService Capture
+<PageTitle>@(page?.Title ?? "Enquiry page") · LeadTrack Demo</PageTitle>
+@if (page is null)
+{
+    <main class="capture-closed"><h1>This enquiry page is unavailable</h1><p>The page may have been unpublished. Check the link with the team that shared it.</p></main>
+}
+else if (page.Style == CaptureStyle.WebsitePopup)
+{
+    <div class="capture-website">
+        <header class="capture-web-header"><span class="capture-brand"><span aria-hidden="true">✦</span> Studio North</span><span class="capture-demo">Website demo</span></header>
+        <main class="capture-hero">
+            <div>
+                <p class="eyebrow">STUDIO NORTH / MARKETING</p>
+                <h1>Let’s plan your next campaign.</h1>
+                <p>Get in touch to talk through your goals with our marketing team.</p>
+                <button class="button capture-cta" type="button" data-open-enquiry>Open enquiry form ↗</button>
+            </div>
+            <div class="capture-art" aria-hidden="true"><div></div><div></div><div></div></div>
+        </main>
+        <dialog class="capture-dialog" data-enquiry-dialog data-result="@(Sent || Error ? "true" : "false")" aria-labelledby="capture-title">
+            <div class="panel-heading"><p class="eyebrow">DEMO WEBSITE POP-UP</p><button class="capture-close" type="button" data-close-enquiry aria-label="Close enquiry form">×</button></div>
+            <h2 id="capture-title">@(page.Title)</h2>
+            <p class="muted">@(page.Description)</p>
+            <EnquiryForm Slug="@(page.Slug)" Sent="Sent" Error="Error" />
+        </dialog>
+        <noscript><main class="capture-closed"><h2>@(page.Title)</h2><p>@(page.Description)</p>
+            <EnquiryForm Slug="@(page.Slug)" Sent="Sent" Error="Error" /></main></noscript>
+    </div>
+}
+else
+{
+    <div class="capture-social">
+        <header class="capture-social-header"><span>Studio North Social</span><span class="capture-demo">Social media demo</span></header>
+        <main class="social-feed">
+            <article class="social-post">
+                <header class="social-byline"><span class="social-avatar" aria-hidden="true">SN</span><div><strong>Studio North Marketing</strong><small>Sponsored demo</small></div></header>
+                <div class="social-creative">
+                    <p class="eyebrow">STUDIO NORTH / CAMPAIGNS</p>
+                    <h1>@(page.Title)</h1>
+                </div>
+                <div class="social-content">
+                    <p>@(page.Description)</p>
+                    <EnquiryForm Slug="@(page.Slug)" Sent="Sent" Error="Error" />
+                </div>
+            </article>
+        </main>
+    </div>
+}
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [SupplyParameterFromQuery] public bool Sent { get; set; }
+    [SupplyParameterFromQuery] public bool Error { get; set; }
+    private PublicCapture? page;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        page = Slug.Length <= 48 ? await Capture.PublicAsync(Slug) : null;
+    }
+}

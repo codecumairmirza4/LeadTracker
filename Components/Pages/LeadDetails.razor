@@ -1,0 +1,103 @@
+@page "/leads/{Id:long}"
+@attribute [Authorize]
+@inject ILeadReader Reader
+@inject ILeadWriter Writer
+<PageTitle>@(detail?.Lead.FullName ?? "Lead details") · LeadTrack</PageTitle>
+<a class="text-link back-link" href="/leads">← Lead directory</a>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (detail is not null)
+{
+    var lead = detail.Lead;
+    <PageHeading Section="LEAD DETAILS" Title="@lead.FullName" Description="@lead.Company">
+        <Actions><a class="button primary" href="@($"/leads/{Id}/edit")">Edit lead</a></Actions>
+    </PageHeading>
+    <div class="dashboard-grid">
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>Contact and company</h2></div>
+            <dl class="facts">
+                <div><dt>Email</dt><dd>@(lead.Email ?? "—")</dd></div><div><dt>Phone</dt><dd>@(lead.Phone ?? "—")</dd></div>
+                <div><dt>Source</dt><dd>@lead.Source.SourceName</dd></div><div><dt>Owner</dt><dd>@(lead.AssignedTo?.FullName ?? "Unassigned")</dd></div>
+                <div><dt>Department</dt><dd>@(lead.Department?.Name ?? (lead.AdminReviewOnly ? "Awaiting admin review" : "Shared pickup"))</dd></div>
+                @if (lead.CapturePage is not null) { <div><dt>Capture page</dt><dd>@lead.CapturePage.Title</dd></div> }
+                <div><dt>Estimated value</dt><dd>@WorkTime.Money(lead.EstimatedValue)</dd></div><div><dt>Recorded revenue</dt><dd>@WorkTime.Money(lead.Revenue)</dd></div>
+                <div><dt>Created</dt><dd>@WorkTime.Local(lead.CreatedAt).ToString("MMM d, yyyy")</dd></div>
+            </dl>
+            @if (lead.Notes is not null) { <div class="note"><strong>Notes</strong><p>@lead.Notes</p></div> }
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Lead status</h2></div>
+            <dl class="facts">
+                <div><dt>Stage</dt><dd><Pill Value="@lead.Status.StatusName" /></dd></div>
+                <div><dt>Priority</dt><dd><Pill Value="@lead.Priority.ToString()" /></dd></div>
+            </dl>
+            <div class="stack">
+                <button class="button secondary" @onclick="() => logging = !logging">＋ Log activity</button>
+                <a class="button secondary" href="@($"/follow-ups?lead={Id}&newTask=true")">Schedule follow-up</a>
+                <a class="button secondary" href="@($"/leads/{Id}/conversation")">Open conversations</a>
+            </div>
+        </section>
+        @if (options?.Actor.LeadsTeam == true)
+        {
+            <section class="panel full-width">
+                <div class="panel-heading"><h2>Routing and assignment</h2></div>
+                <LeadRouting Lead="lead" Options="options" Changed="LoadAsync" />
+            </section>
+        }
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>Activity timeline</h2></div>
+            @if (logging)
+            {
+                <form class="activity-form" @onsubmit="LogAsync" @onsubmit:preventDefault>
+                    <div class="form-grid">
+                        <label>Activity type <select @bind="type">@foreach (var item in new[] { ActivityType.Call, ActivityType.Email, ActivityType.Meeting, ActivityType.Note }) { <option value="@item">@item</option> }</select></label>
+                        <label>Outcome <input @bind="outcome" required maxlength="150" /></label>
+                        <label class="full-width">Notes <textarea @bind="notes" maxlength="4000" rows="3"></textarea></label>
+                    </div>
+                    <div class="actions form-actions"><button type="submit" class="button primary" disabled="@saving">Save activity</button><button type="button" class="button secondary" @onclick="() => logging = false">Cancel</button></div>
+                </form>
+            }
+            @foreach (var activity in detail.Activities)
+            {
+                <article class="timeline-item"><small>@WorkTime.Local(activity.CreatedAt).ToString("MMM d, h:mm tt") · @activity.User.FullName</small>
+                    <strong>@activity.Outcome</strong><p>@activity.Notes</p></article>
+            }
+            @if (detail.Activities.Count == 0) { <p class="muted">No activity has been recorded.</p> }
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Follow-ups</h2><a class="text-link" href="@($"/follow-ups?lead={Id}")">View tasks →</a></div>
+            @foreach (var task in detail.Tasks)
+            {
+                <div class="mini-row"><div><strong>@task.Title</strong><small>@WorkTime.Local(task.DueAt).ToString("MMM d, h:mm tt")</small></div><Pill Value="@task.Status.ToString()" /></div>
+            }
+            @if (detail.Tasks.Count == 0) { <p class="muted">No follow-ups for this lead.</p> }
+        </section>
+    </div>
+}
+@code {
+    [Parameter] public long Id { get; set; }
+    private LeadDetail? detail;
+    private LeadOptions? options;
+    private string? error, notes;
+    private string outcome = "";
+    private ActivityType type = ActivityType.Call;
+    private bool logging, saving;
+    protected override async Task OnParametersSetAsync()
+    {
+        detail = null;
+        logging = false;
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        try { error = null; detail = await Reader.DetailAsync(Id); options = await Reader.OptionsAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private async Task LogAsync()
+    {
+        if (saving) return;
+        saving = true;
+        try { await Writer.LogAsync(Id, type, outcome, notes); logging = false; outcome = ""; notes = null; await LoadAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { saving = false; }
+    }
+}

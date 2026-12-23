@@ -1,0 +1,83 @@
+﻿@inherits LayoutComponentBase
+
+@inject AdminService Admin
+@inject FollowUpService FollowUps
+<header class="topbar">
+    <div class="topbar-inner">
+        <a class="brand" href="/">
+            @if (branding?.LogoPath is { } logo) { <img class="brand-mark" src="@logo" alt="" referrerpolicy="no-referrer" /> }
+            else { <span class="brand-mark">L</span> }
+            @(branding?.CompanyName ?? "LeadTrack")
+        </a>
+        <AuthorizeView>
+            <Authorized Context="session">
+                <nav aria-label="Main navigation">
+                    <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+                    <NavLink href="/leads">Leads</NavLink>
+                    <NavLink href="/pipeline">Pipeline</NavLink>
+                    <NavLink href="/follow-ups">Follow-ups</NavLink>
+                    @if (session.User.IsInRole(Roles.Admin) || session.User.IsInRole(Roles.Manager))
+                    {
+                        <NavLink href="/reports">Reports</NavLink>
+                        <NavLink href="/capture-pages">Capture pages</NavLink>
+                    }
+                    @if (session.User.IsInRole(Roles.Admin))
+                    {
+                        <details class="nav-menu"><summary>More ⌄</summary>
+                            <div class="popover"><a href="/departments">Departments</a><a href="/employees">Employee management</a><a href="/settings">Company settings</a></div>
+                        </details>
+                    }
+                </nav>
+                <div class="top-tools">
+                    <form class="global-search" action="/leads" method="get" role="search">
+                        <span aria-hidden="true">⌕</span><input type="search" name="q" aria-label="Search leads and companies" placeholder="Search leads…" />
+                    </form>
+                    <button type="button" class="icon-button" data-toggle-theme aria-label="Toggle light and dark theme" title="Change theme">◐</button>
+                    <details class="notify"><summary class="icon-button" aria-label="Notifications" title="Notifications">♧@if (alerts.Count > 0) { <i></i> }</summary>
+                        <div class="popover"><strong>Follow-up reminders</strong>
+                            @if (alerts.Count == 0) { <small>No overdue follow-ups.</small> }
+                            @foreach (var task in alerts) { <a href="/follow-ups">@task.Title <small>@WorkTime.Local(task.DueAt).ToString("MMM d, h:mm tt")</small></a> }
+                        </div>
+                    </details>
+                    <details class="profile"><summary aria-label="Profile menu"><span class="avatar">@Initials(session.User.Identity?.Name)</span> ⌄</summary>
+                        <div class="popover"><strong>@session.User.Identity?.Name</strong>
+                            <small>@(session.User.IsInRole(Roles.Manager) ? "Department Head" : session.User.FindFirstValue(ClaimTypes.Role))</small>
+                            @if (departmentName is not null) { <small>@departmentName</small> }
+                            <a href="/sign-out" data-enhance-nav="false">Sign out</a>
+                        </div>
+                    </details>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </div>
+</header>
+<main class="workspace">@Body</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Session { get; set; } = null!;
+    [Inject] private ILeadReader Leads { get; set; } = null!;
+    private CompanySettings? branding;
+    private string? departmentName;
+    private List<FollowUp> alerts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Session).User.Identity?.IsAuthenticated != true) return;
+        try
+        {
+            branding = await Admin.SettingsAsync();
+            departmentName = (await Leads.OptionsAsync()).Actor.DepartmentName;
+            alerts = (await FollowUps.ListAsync()).Where(t => t.Status == FollowUpStatus.Pending && t.DueAt < DateTime.UtcNow).Take(5).ToList();
+        }
+        catch (WorkspaceException) { }
+    }
+
+    private static string Initials(string? name) => string.Concat((name ?? "?").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(part => char.ToUpperInvariant(part[0])));
+}

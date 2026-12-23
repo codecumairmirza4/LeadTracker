@@ -1,0 +1,29 @@
+@if (Sent)
+{
+    <div class="capture-thanks" role="status">
+        <strong>Thanks! Your enquiry was received.</strong>
+        <p>It has been sent to the team for review.</p>
+        <a class="text-link" href="@($"/capture/{Slug}")">Send another enquiry</a>
+    </div>
+}
+else
+{
+    @if (Error) { <p class="notice error" role="alert">Check your contact details and try again.</p> }
+    <form method="post" action="@($"/capture/{Slug}/submit")" class="capture-form">
+        <AntiforgeryToken />
+        <div class="form-grid">
+            <label>Full name <input name="name" autocomplete="name" required maxlength="120" /></label>
+            <label>Email address <input name="email" type="email" autocomplete="email" required maxlength="191" /></label>
+            <label>Company <input name="company" autocomplete="organization" maxlength="150" /></label>
+            <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="40" /></label>
+            <label class="full-width">How can we help? <textarea name="message" rows="3" maxlength="2000"></textarea></label>
+        </div>
+        <button type="submit" class="button primary">Send enquiry →</button>
+        <small>For the demo, please use fictional contact details.</small>
+    </form>
+}
+@code {
+    [Parameter, EditorRequired] public string Slug { get; set; } = "";
+    [Parameter] public bool Sent { get; set; }
+    [Parameter] public bool Error { get; set; }
+}

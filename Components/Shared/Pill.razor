@@ -1,0 +1,4 @@
+<span class="pill @Value.ToLowerInvariant().Replace(" ", "-")">@Value</span>
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+}

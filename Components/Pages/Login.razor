@@ -1,0 +1,58 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout PublicLayout
+@inject IConfiguration Config
+@inject IWebHostEnvironment Environment
+@inject NavigationManager Nav
+<PageTitle>Sign in · LeadTrack</PageTitle>
+
+<div class="login-shell">
+    <section class="login-brand">
+        <a class="brand" href="/"><span class="brand-mark">L</span> LeadTrack</a>
+        <div>
+            <p class="eyebrow">MARKETING WORKSPACE</p>
+            <h1>Keep every lead moving.</h1>
+            <p>Track prospects, coordinate follow-ups, and see how your pipeline is performing.</p>
+        </div>
+        <small>LEADTRACK / TEAM WORKSPACE</small>
+    </section>
+    <main class="login-main">
+        <div class="login-card">
+            <p class="eyebrow">TEAM ACCESS</p>
+            <h2>Sign in to LeadTrack</h2>
+            <p class="muted">Use your team account to open your workspace.</p>
+            @if (Error == "1") { <p class="notice error" role="alert">The email or password is incorrect.</p> }
+            <form method="post" action="/session/sign-in">
+                <AntiforgeryToken />
+                <label>Email address <input name="email" type="email" autocomplete="username" maxlength="191" required placeholder="name@company.com" /></label>
+                <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="128" required placeholder="Enter your password" /></label>
+                <button class="button primary" type="submit">Sign in <span aria-hidden="true">→</span></button>
+            </form>
+            @if (Environment.IsDevelopment() && Config.GetValue<bool>("LeadTrack:SeedDemo"))
+            {
+                <div class="demo-access">
+                    <strong>Try a demo account</strong>
+                    <div class="demo-accounts">
+                        <button type="button" data-demo="admin">Administrator</button>
+                        <button type="button" data-demo="manager">Digital head</button>
+                        <button type="button" data-demo="fieldmanager">Field head</button>
+                        <button type="button" data-demo="employee">Employee</button>
+                    </div>
+                    <small>Password for all demo accounts: <code>LeadTrack!2026</code></small>
+                </div>
+            }
+        </div>
+    </main>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await AuthenticationState).User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo("/");
+    }
+}

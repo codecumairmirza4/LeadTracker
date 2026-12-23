@@ -1,0 +1,120 @@
+@page "/capture-pages"
+@attribute [Authorize(Roles = Roles.Leadership)]
+@inject CaptureService Capture
+@inject ILeadReader Leads
+<PageTitle>Capture pages · LeadTrack</PageTitle>
+<PageHeading Section="INTAKE" Title="Capture pages" Description="Publish a demo enquiry page and see its submissions arrive in LeadTrack.">
+    <Actions><button class="button primary" disabled="@(options is null)" @onclick="Create">＋ Create capture page</button></Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (input is not null && options is not null)
+{
+    <section class="panel form-panel inset">
+        <h2>@(editing is null ? "Create capture page" : "Edit capture page")</h2>
+        <EditForm Model="input" OnValidSubmit="SaveAsync" FormName="capture-editor">
+            <DataAnnotationsValidator /><ValidationSummary />
+            <div class="form-grid">
+                <label>Template
+                    <InputSelect @bind-Value="input.Style">
+                        <option value="@CaptureStyle.WebsitePopup">Website pop-up</option>
+                        <option value="@CaptureStyle.SocialAd">Social media lead ad</option>
+                    </InputSelect>
+                </label>
+                @if (options.Actor.IsAdmin)
+                {
+                    <label>Send new enquiries to
+                        <InputSelect @bind-Value="input.DepartmentId">
+                            <option value="">Administrator review inbox</option>
+                            @foreach (var department in options.Departments)
+                            { <option value="@department.DepartmentId">@department.Name</option> }
+                        </InputSelect>
+                    </label>
+                }
+                else
+                { <label>Send new enquiries to <input value="@options.Actor.DepartmentName" readonly /></label> }
+                <label class="full-width">Page headline <InputText @bind-Value="input.Title" required maxlength="120" /></label>
+                <label class="full-width">Page description <InputTextArea @bind-Value="input.Description" rows="3" required maxlength="400" /></label>
+            </div>
+            <div class="actions form-actions">
+                <button class="button primary" type="submit" disabled="@busy">@(editing is null ? "Publish page" : "Save page")</button>
+                <button class="button secondary" type="button" @onclick="() => input = null">Cancel</button>
+            </div>
+        </EditForm>
+    </section>
+}
+@if (options is not null)
+{
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Your capture pages <span class="pill">@pages.Count</span></h2></div>
+        @if (pages.Count == 0) { <p class="empty muted">Create a capture page to start receiving enquiries.</p> }
+        else
+        {
+            <div class="table-scroll"><table>
+                <thead><tr><th>Page</th><th>Destination</th><th>Submissions</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var row in pages)
+                    {
+                        var page = row.Page;
+                        <tr @key="page.CapturePageId">
+                            <td><strong>@(page.Title)</strong><small>@(page.Style == CaptureStyle.WebsitePopup ? "Website pop-up" : "Social media lead ad")</small></td>
+                            <td>@(page.Department?.Name ?? "Administrator review inbox")</td>
+                            <td>@row.Submissions</td>
+                            <td><Pill Value="@(page.IsPublished ? "Published" : "Closed")" /></td>
+                            <td><div class="row-actions">
+                                @if (page.IsPublished) { <a href="@($"/capture/{page.Slug}")" target="_blank" rel="noopener">Open demo ↗</a> }
+                                <button class="text-button" @onclick="() => Edit(page)">Edit</button>
+                                <button class="text-button" disabled="@busy" @onclick="() => ToggleAsync(page)">@(page.IsPublished ? "Unpublish" : "Publish")</button>
+                            </div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+    </section>
+}
+@code {
+    private LeadOptions? options;
+    private CaptureInput? input;
+    private List<CaptureSummary> pages = [];
+    private int? editing;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { options = await Leads.OptionsAsync(); pages = await Capture.ListAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+
+    private void Create()
+    {
+        editing = null;
+        error = null;
+        input = new CaptureInput { DepartmentId = options?.Actor.DepartmentId };
+    }
+
+    private void Edit(CapturePage page)
+    {
+        editing = page.CapturePageId;
+        error = null;
+        input = new CaptureInput { Title = page.Title, Description = page.Description, Style = page.Style, DepartmentId = page.DepartmentId };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (input is not { } form) return;
+        await UpdateAsync(async () => { await Capture.SaveAsync(editing, form); input = null; });
+    }
+
+    private Task ToggleAsync(CapturePage page) => UpdateAsync(() => Capture.PublishAsync(page.CapturePageId, !page.IsPublished));
+
+    private async Task UpdateAsync(Func<Task> update)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await update(); pages = await Capture.ListAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

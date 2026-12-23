@@ -1,0 +1,163 @@
+@page "/follow-ups"
+@attribute [Authorize]
+@inject FollowUpService Tasks
+@inject ILeadReader Reader
+<PageTitle>Follow-ups · LeadTrack</PageTitle>
+<PageHeading Section="FOLLOW-UPS" Title="Follow-ups and tasks" Description="Schedule, prioritize, and complete the next steps for your leads.">
+    <Actions>@if (leads.Count > 0) { <button class="button primary" @onclick="StartNew">＋ Create follow-up</button> }</Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (options is not null)
+{
+    @if (input is not null)
+    {
+        <section class="panel form-panel inset">
+            <h2>@(editing is null ? "Create follow-up" : "Edit or reschedule follow-up")</h2>
+            <EditForm Model="input" OnValidSubmit="SaveAsync" FormName="follow-up">
+                <DataAnnotationsValidator /><ValidationSummary />
+                <div class="form-grid">
+                    <label>Task title <InputText @bind-Value="input.Title" required maxlength="120" /></label>
+                    <label>Lead <InputSelect @bind-Value="input.LeadId" @bind-Value:after="ResetAssignee">@foreach (var l in leads) { <option value="@l.LeadId">@l.FullName · @l.Company</option> }</InputSelect></label>
+                    <label>Due date and time (Karachi) <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="input.DueAt" required /></label>
+                    <label>Priority <InputSelect @bind-Value="input.Priority">@foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@p</option> }</InputSelect></label>
+                    @if (options.Actor.LeadsTeam)
+                    {
+                        <label>Assigned to <InputSelect @bind-Value="input.OwnerId">
+                            <option value="0">Lead employee if active, otherwise me</option>
+                            <option value="@options.Actor.Id">@options.Actor.Name (me)</option>
+                            @if (LeadEmployee is { } employee) { <option value="@employee.UserId">@employee.FullName</option> }
+                        </InputSelect></label>
+                    }
+                    <label class="full-width">Description <InputTextArea @bind-Value="input.Description" rows="3" maxlength="4000" /></label>
+                </div>
+                <div class="actions form-actions"><button type="submit" class="button primary" disabled="@busy">Save follow-up</button>
+                <button type="button" class="button secondary" @onclick="() => input = null">Cancel</button></div>
+            </EditForm>
+        </section>
+    }
+    <section class="panel filters">
+        <label>Status <select @bind="status"><option value="">All tasks</option><option>Pending</option><option>Overdue</option><option>Completed</option></select></label>
+        @if (options.Actor.LeadsTeam)
+        {
+            <label>Assignee <select @bind="owner"><option value="0">All assignees</option>
+                @foreach (var u in tasks.Select(t => t.AssignedTo).DistinctBy(u => u.UserId).OrderBy(u => u.FullName))
+                { <option value="@u.UserId">@u.FullName</option> }</select></label>
+        }
+        <label>Lead <select @bind="leadFilter"><option value="0">All leads</option>
+            @foreach (var l in leads) { <option value="@l.LeadId">@l.FullName</option> }</select></label>
+        <label>Due date <input type="date" @bind="day" /></label>
+        <button class="button secondary" @onclick="ResetFilters">Reset filters</button>
+    </section>
+    <div class="dashboard-grid">
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>@(day is null ? "Task list" : $"Tasks for {day:MMM d}") <span class="pill">@Filtered.Count()</span></h2></div>
+            @foreach (var task in Filtered)
+            {
+                <article class="task-row" @key="task.FollowUpId">
+                    <div class="due"><small>@WorkTime.Local(task.DueAt).ToString("MMM d")</small><strong>@WorkTime.Local(task.DueAt).ToString("h:mm tt")</strong></div>
+                    <div><strong>@task.Title</strong><small><a href="@($"/leads/{task.LeadId}")">@task.Lead.FullName</a> · @task.AssignedTo.FullName</small>
+                        @if (task.Description is not null) { <p class="muted">@task.Description</p> }</div>
+                    <div class="actions"><Pill Value="@TaskStatus(task)" /><Pill Value="@task.Priority.ToString()" /></div>
+                    @if (task.Status == FollowUpStatus.Pending)
+                    {
+                        <div class="row-actions"><button class="text-button" @onclick="() => Edit(task)">Edit</button>
+                            <button class="text-button" disabled="@busy" @onclick="() => CompleteAsync(task.FollowUpId)">Complete</button></div>
+                    }
+                </article>
+            }
+            @if (!Filtered.Any()) { <p class="empty muted">No tasks match your filters.</p> }
+        </section>
+        <div class="stack">
+            <section class="panel">
+                <div class="panel-heading"><h2>Calendar</h2><div class="row-actions">
+                    <button class="button secondary compact" aria-label="Previous month" @onclick="() => month = month.AddMonths(-1)">‹</button>
+                    <button class="button secondary compact" aria-label="Next month" @onclick="() => month = month.AddMonths(1)">›</button>
+                </div></div>
+                <h3>@month.ToString("MMMM yyyy")</h3>
+                <div class="calendar">
+                    @foreach (var weekday in new[] { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" }) { <small>@weekday</small> }
+                    @for (int blank = 0; blank < ((int)month.DayOfWeek + 6) % 7; blank++) { <span></span> }
+                    @for (int i = 1; i <= DateTime.DaysInMonth(month.Year, month.Month); i++)
+                    {
+                        var date = month.AddDays(i - 1);
+                        var count = RecordScope.Count(t => WorkTime.Local(t.DueAt).Date == date);
+                        <button class="@(day == date ? "selected" : "") @(count > 0 ? "has-task" : "")" aria-pressed="@(day == date)"
+                                aria-label="@($"{date:MMMM d}: {count} tasks")" @onclick="() => day = day == date ? null : date">@i</button>
+                    }
+                </div>
+            </section>
+            <section class="panel">
+                <div class="panel-heading"><h2>Task summary</h2></div>
+                <div class="mini-row"><span>Due today</span><strong>@RecordScope.Count(t => t.Status == FollowUpStatus.Pending && WorkTime.Local(t.DueAt).Date == WorkTime.Local(DateTime.UtcNow).Date)</strong></div>
+                <div class="mini-row"><span>Overdue</span><strong>@RecordScope.Count(t => TaskStatus(t) == "Overdue")</strong></div>
+                <div class="mini-row"><span>Completed</span><strong>@RecordScope.Count(t => t.Status == FollowUpStatus.Completed)</strong></div>
+            </section>
+        </div>
+    </div>
+}
+@code {
+    [SupplyParameterFromQuery(Name = "lead")] public long? Lead { get; set; }
+    [SupplyParameterFromQuery] public bool? NewTask { get; set; }
+    private LeadOptions? options;
+    private List<Data.Lead> leads = [];
+    private List<FollowUp> tasks = [];
+    private TaskInput? input;
+    private User? LeadEmployee => options?.Owners.FirstOrDefault(u => u.UserId ==
+        leads.FirstOrDefault(l => l.LeadId == input?.LeadId)?.AssignedToUserId);
+    private long? editing;
+    private long leadFilter;
+    private bool busy;
+    private string status = "";
+    private string? error;
+    private int owner;
+    private DateTime? day;
+    private DateTime month = WorkTime.Local(DateTime.UtcNow).Date.AddDays(1 - WorkTime.Local(DateTime.UtcNow).Day);
+    private IEnumerable<FollowUp> RecordScope => tasks.Where(t => (owner == 0 || t.AssignedToUserId == owner) && (leadFilter == 0 || t.LeadId == leadFilter));
+    private IEnumerable<FollowUp> Filtered => RecordScope.Where(t => (day is null || WorkTime.Local(t.DueAt).Date == day) &&
+        (status == "" || (status == "Pending" ? t.Status == FollowUpStatus.Pending : TaskStatus(t) == status)));
+    private static string TaskStatus(FollowUp task) => task.Status == FollowUpStatus.Pending && task.DueAt < DateTime.UtcNow ? "Overdue" : task.Status.ToString();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            options = await Reader.OptionsAsync();
+            leads = await Reader.ListAsync();
+            tasks = await Tasks.ListAsync();
+            leadFilter = leads.Any(l => l.LeadId == Lead) ? Lead!.Value : 0;
+            input = null;
+            if (NewTask == true && leadFilter != 0) StartNew();
+        }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+    private void ResetFilters() { owner = 0; leadFilter = 0; status = ""; day = null; }
+    private void StartNew()
+    {
+        editing = null;
+        input = new TaskInput { LeadId = leadFilter != 0 ? leadFilter : leads[0].LeadId,
+            DueAt = WorkTime.Local(DateTime.UtcNow).Date.AddDays(1).AddHours(10) };
+    }
+    private void Edit(FollowUp task)
+    {
+        editing = task.FollowUpId;
+        input = new TaskInput { LeadId = task.LeadId, Title = task.Title, Description = task.Description,
+            OwnerId = task.AssignedToUserId == options?.Actor.Id ||
+                (task.AssignedToUserId == task.Lead.AssignedToUserId && task.AssignedTo.IsActive) ? task.AssignedToUserId : 0,
+            DueAt = WorkTime.Local(task.DueAt), Priority = task.Priority };
+    }
+    private void ResetAssignee() { if (input is not null) input.OwnerId = 0; }
+    private Task SaveAsync() => input is null ? Task.CompletedTask : RunAsync(async () =>
+    {
+        await Tasks.SaveAsync(editing, input);
+        input = null;
+    });
+    private Task CompleteAsync(long id) => RunAsync(() => Tasks.CompleteAsync(id));
+    private async Task RunAsync(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        try { error = null; await operation(); tasks = await Tasks.ListAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

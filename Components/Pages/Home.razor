@@ -1,0 +1,81 @@
+﻿@page "/"
+
+@attribute [Authorize]
+@inject ReportService Reports
+@inject ILeadReader Leads
+<PageTitle>Dashboard · LeadTrack</PageTitle>
+<PageHeading Section="DASHBOARD" Title="Dashboard" Description="@(options?.Actor.DepartmentName is { } department ? $"Pipeline and upcoming work for {department}." : "Track your pipeline, recent activity, and upcoming work.")">
+    <Actions>
+        @if (options?.Actor.LeadsTeam == true) { <a href="/leads/new" class="button primary">＋ Add lead</a> }
+    </Actions>
+</PageHeading>
+@if (error is not null) { <p class="notice error" role="alert">@error</p> }
+@if (data is not null && options is not null)
+{
+    <div class="metrics">
+        <Metric Label="Total leads" Symbol="◈" Value="@data.Leads.Count.ToString()" Caption="@($"{data.New} in New")" />
+        <Metric Label="Converted" Symbol="✓" Value="@data.Converted.ToString()" Caption="@($"{WorkTime.Money(data.Revenue)} recorded revenue")" />
+        <Metric Label="Pending follow-ups" Symbol="◷" Value="@data.Open.ToString()" Caption="@($"{data.Overdue} overdue")" />
+        <Metric Label="Conversion rate" Symbol="↗" Value="@($"{data.Conversion:F1}%")" Caption="Converted share of all leads" />
+    </div>
+    <div class="dashboard-grid">
+        <section class="panel span-two">
+            <div class="panel-heading"><div><h2>Lead acquisition</h2><p class="muted">New records over the last 28 days</p></div><span class="pill">Last 28 days</span></div>
+            <Trend Leads="data.Leads" />
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Lead sources</h2></div>
+            @foreach (var source in data.Leads.GroupBy(l => l.Source.SourceName).OrderByDescending(g => g.Count()))
+            {
+                <div class="breakdown"><div><span>@source.Key</span><strong>@source.Count()</strong></div><progress value="@source.Count()" max="@data.Leads.Count"></progress></div>
+            }
+            @if (data.Leads.Count == 0) { <p class="muted">No leads to summarize.</p> }
+        </section>
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>Pipeline snapshot</h2><a class="text-link" href="/pipeline">View pipeline →</a></div>
+            <div class="stage-grid">
+                @foreach (var stage in options.Statuses)
+                {
+                    <a href="@($"/leads?status={stage.StatusId}")" class="stage @stage.StatusName.ToLowerInvariant()">
+                        <small>@stage.StatusName</small><strong>@data.Leads.Count(l => l.StatusId == stage.StatusId)</strong>
+                    </a>
+                }
+            </div>
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Upcoming follow-ups</h2><a class="text-link" href="/follow-ups">View all →</a></div>
+            @foreach (var task in data.Tasks.Where(t => t.Status == FollowUpStatus.Pending).Take(4))
+            {
+                <div class="mini-row"><div><a href="@($"/leads/{task.LeadId}")">@task.Title</a><small>@(task.Lead.Company ?? task.Lead.FullName) · @WorkTime.Local(task.DueAt).ToString("MMM d")</small></div>
+                    <Pill Value="@(task.DueAt < DateTime.UtcNow ? "Overdue" : "Pending")" /></div>
+            }
+            @if (data.Open == 0) { <p class="muted">You're caught up on follow-ups.</p> }
+        </section>
+        <section class="panel span-two">
+            <div class="panel-heading"><h2>Recent activity</h2></div>
+            @foreach (var activity in data.Activities)
+            {
+                <div class="mini-row"><div><a href="@($"/leads/{activity.LeadId}")">@activity.Outcome</a><small>@activity.Lead.FullName · @activity.User.FullName</small></div><small>@WorkTime.Local(activity.CreatedAt).ToString("MMM d, h:mm tt")</small></div>
+            }
+            @if (data.Activities.Count == 0) { <p class="muted">No recent activity.</p> }
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Recent leads</h2><a class="text-link" href="/leads">Directory →</a></div>
+            @foreach (var lead in data.Leads.Take(5))
+            {
+                <div class="mini-row"><div><a href="@($"/leads/{lead.LeadId}")">@lead.FullName</a><small>@lead.Company</small></div><Pill Value="@lead.Status.StatusName" /></div>
+            }
+        </section>
+    </div>
+}
+else if (error is null) { <p role="status">Loading dashboard…</p> }
+@code {
+    private ReportData? data;
+    private LeadOptions? options;
+    private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        try { data = await Reports.DashboardAsync(); options = await Leads.OptionsAsync(); }
+        catch (WorkspaceException ex) { error = ex.Message; }
+    }
+}
