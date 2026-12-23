@@ -40,6 +40,9 @@ public sealed class AdminService(IDbContextFactory<TrackerDb> factory, Access ac
         if (id is int existingId && (user.DepartmentId != department || user.RoleId != role.RoleId) &&
             await db.Leads.AnyAsync(l => l.AssignedToUserId == existingId && l.ArchivedAt == null))
             throw new WorkspaceException("Reassign this employee's active leads before changing their department or role.");
+        if (id is int deactivatedId && user.IsActive && !input.IsActive &&
+            await db.Leads.AnyAsync(l => l.AssignedToUserId == deactivatedId && l.ArchivedAt == null))
+            throw new WorkspaceException("Reassign this employee's active leads before deactivating their account.");
         user.FullName = input.FullName.Trim();
         user.Email = email;
         user.Phone = Inputs.Optional(input.Phone);

@@ -49,7 +49,7 @@
             <div class="panel-heading"><h2>Team performance</h2></div>
             @foreach (var group in data.Leads.GroupBy(l => (l.AssignedToUserId, Name: l.AssignedTo?.FullName ?? "Unassigned")).OrderByDescending(g => g.Count()))
             {
-                <div class="mini-row"><strong>@group.Key.Name</strong><span>@group.Count() leads · @group.Count(l => l.Status.StatusName == "Converted") converted</span><strong>@WorkTime.Money(group.Sum(l => l.Revenue ?? 0))</strong></div>
+                <div class="mini-row"><strong>@group.Key.Name</strong><span>@group.Count() leads · @group.Count(l => l.Status.StatusName == "Converted") converted</span><strong>@WorkTime.Money(ReportData.RevenueOf(group))</strong></div>
             }
         </section>
     </div>

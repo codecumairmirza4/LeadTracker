@@ -5,11 +5,14 @@ namespace LeadTrack.Services;
 
 public sealed record ReportData(List<Lead> Leads, List<FollowUp> Tasks, List<Activity> Activities)
 {
-    public int Converted => Leads.Count(l => l.Status.StatusName == "Converted");
+    public int Converted => Leads.Count(IsConverted);
     public int New => Leads.Count(l => l.Status.StatusName == "New");
     public int Open => Tasks.Count(t => t.Status == FollowUpStatus.Pending);
     public int Overdue => Tasks.Count(t => t.Status == FollowUpStatus.Pending && t.DueAt < DateTime.UtcNow);
-    public decimal Revenue => Leads.Sum(l => l.Revenue ?? 0);
+    public decimal Revenue => RevenueOf(Leads);
+    // Only converted leads count, so revenue left on a lead that moved to another stage is ignored.
+    public static decimal RevenueOf(IEnumerable<Lead> leads) => leads.Where(IsConverted).Sum(l => l.Revenue ?? 0);
+    private static bool IsConverted(Lead lead) => lead.Status.StatusName == "Converted";
     public double Conversion => Leads.Count == 0 ? 0 : 100.0 * Converted / Leads.Count;
 }
 
